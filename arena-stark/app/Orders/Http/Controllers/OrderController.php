@@ -3,87 +3,110 @@
 namespace App\Orders\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Inventory\Exceptions\ReservationException;
+use App\Inventory\Services\CatalogService;
+use App\Inventory\Services\InventoryService;
+use App\Orders\Http\Requests\ConfirmPurchaseRequest;
 use App\Orders\Http\Requests\ReserveTicketRequest;
 use App\Orders\Models\Order;
-use App\Orders\Services\OrderService;
+use App\Orders\ReadModel\OrderHistory;
+use App\Orders\Saga\PurchaseFailed;
+use App\Orders\Saga\PurchaseSaga;
 use Illuminate\Http\RedirectResponse;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class OrderController extends Controller
 {
-    public function __construct(
-        private readonly OrderService $orderService,
-    ) {}
-
     /**
-     * Initiates a ticket reservation.
-     * Atomically decrements stock in Redis and returns a TTL-bound token.
+     * Passo 1 da compra: reserva atômica no Redis (TTL).
      */
-    public function reserve(ReserveTicketRequest $request): RedirectResponse
+    public function reserve(ReserveTicketRequest $request, InventoryService $inventory): RedirectResponse
     {
         try {
-            $token = $this->orderService->reserve(
-                eventId: $request->integer('event_id'),
-                userId: $request->user()->id,
-            );
+            $reservation = $inventory->reserve($request->integer('event_id'), $request->user()->id);
 
             return redirect()
-                ->route('orders.confirm-view', ['token' => $token])
-                ->with('success', 'Ticket reserved! You have 10 minutes to complete your purchase.');
-        } catch (\RuntimeException $e) {
+                ->route('orders.confirm-view', ['token' => $reservation->token])
+                ->with('success', 'Ingresso reservado! Conclua a compra antes do prazo.');
+        } catch (ReservationException $e) {
             return back()->with('error', $e->getMessage());
         }
     }
 
-    /**
-     * Shows the confirmation page for a pending reservation.
-     */
-    public function confirmView(string $token): Response
+    public function confirmView(string $token, InventoryService $inventory, CatalogService $catalog): Response|RedirectResponse
     {
+        $reservation = $inventory->findReservation($token);
+
+        if ($reservation === null || $reservation->userId !== auth()->id()) {
+            return redirect()->route('events.index')->with('error', 'Reserva não encontrada ou expirada.');
+        }
+
         return Inertia::render('orders/confirm', [
             'token' => $token,
+            'expires_at' => $reservation->expiresAt->toIso8601String(),
+            'event' => $catalog->event($reservation->eventId)['event'],
         ]);
     }
 
     /**
-     * Confirms the purchase: validates reservation → persists order → notifies user.
+     * Executa a SAGA: claim -> cobrança -> registro da venda (ou compensação).
      */
-    public function confirm(string $token): RedirectResponse
+    public function confirm(ConfirmPurchaseRequest $request, string $token, PurchaseSaga $saga): RedirectResponse
     {
         try {
-            $order = $this->orderService->confirm(
-                reservationToken: $token,
-                userId: auth()->id(),
-            );
+            $order = $saga->execute($token, $request->user()->id, $request->cardNumber());
 
             return redirect()
                 ->route('orders.success', ['order' => $order->id])
-                ->with('success', 'Purchase confirmed! Your ticket code is: '.$order->ticket->code);
-        } catch (\RuntimeException $e) {
-            return redirect()
-                ->route('events.index')
-                ->with('error', $e->getMessage());
+                ->with('success', 'Compra confirmada!');
+        } catch (PurchaseFailed $e) {
+            if ($e->canRetry()) {
+                return redirect()->route('orders.confirm-view', ['token' => $token])->with('error', $e->getMessage());
+            }
+
+            return redirect()->route('events.index')->with('error', $e->getMessage());
+        } catch (ReservationException $e) {
+            return redirect()->route('events.index')->with('error', $e->getMessage());
         }
     }
 
-    /**
-     * Shows the success page after a confirmed purchase.
-     */
     public function success(int $orderId): Response
     {
         $order = Order::with(['event', 'ticket'])
             ->where('user_id', auth()->id())
+            ->where('status', 'confirmed')
             ->findOrFail($orderId);
 
         return Inertia::render('orders/success', [
             'order' => [
                 'id' => $order->id,
+                'uuid' => $order->uuid,
                 'event_name' => $order->event->name,
                 'ticket_code' => $order->ticket->code,
                 'amount' => $order->amount,
                 'confirmed_at' => $order->updated_at->toIso8601String(),
             ],
+        ]);
+    }
+
+    /**
+     * "Minhas compras" — lado de LEITURA do CQRS: vem só do read model no Redis.
+     */
+    public function index(OrderHistory $history): Response
+    {
+        try {
+            $orders = $history->forUser(auth()->id());
+            $available = true;
+        } catch (Throwable) {
+            $orders = [];
+            $available = false; // Redis fora: a página abre e avisa, em vez de quebrar
+        }
+
+        return Inertia::render('orders/index', [
+            'orders' => $orders,
+            'read_model_available' => $available,
         ]);
     }
 }

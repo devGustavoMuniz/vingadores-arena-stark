@@ -21,8 +21,8 @@ class ReserveTicketRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'event_id.required' => 'An event must be selected.',
-            'event_id.exists' => 'The selected event does not exist.',
+            'event_id.required' => 'Selecione um evento.',
+            'event_id.exists' => 'Evento não encontrado.',
         ];
     }
 }
