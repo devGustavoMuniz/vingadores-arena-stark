@@ -1,0 +1,38 @@
+# Override SÓ para benchmark: coloca um toxiproxy entre a aplicação e o MySQL para
+# simular o banco em outro host (latência de rede), como num banco gerenciado.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.bench.yml up -d
+#   docker compose -f docker-compose.yml -f docker-compose.bench.yml --profile bench run --rm k6 run /bench/catalog.js
+#   docker compose up -d        # volta ao normal (MySQL direto)
+x-db-via-proxy: &db-via-proxy
+  DB_HOST: toxiproxy
+  DB_PORT: 3306
+
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.9.0
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ./bench/toxiproxy.json:/config/toxiproxy.json:ro
+    networks:
+      - arena-network
+
+  app:
+    environment: *db-via-proxy
+    depends_on:
+      toxiproxy:
+        condition: service_started
+  outbox-relay:
+    environment: *db-via-proxy
+  notification-consumer:
+    environment: *db-via-proxy
+  order-history-projector:
+    environment: *db-via-proxy
+  refund-consumer:
+    environment: *db-via-proxy
+  scheduler:
+    environment: *db-via-proxy
+
+  k6:
+    environment:
+      TOXIPROXY_URL: http://toxiproxy:8474
