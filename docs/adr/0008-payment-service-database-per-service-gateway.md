@@ -25,6 +25,8 @@ Gateway/BFF. Precisávamos escolher qual contexto extrair primeiro.
   payment-service e o resto ao monólito. O gateway:
   - gera e repassa o `X-Correlation-Id`;
   - responde JSON 503 quando o serviço está fora;
+  - bloqueia `/api/payments/admin/*` (403): o modo de caos só é trocado pela rede
+    interna, a partir do painel, que exige perfil admin;
   - re-resolve o DNS do Docker a cada 5s (sem isso, um serviço recriado no teste do
     caos ficaria inacessível para sempre).
 - O monólito chama o payment pela **rede interna** (`http://payment:8080`), com
