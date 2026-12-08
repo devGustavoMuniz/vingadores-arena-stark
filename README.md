@@ -143,7 +143,6 @@ docker compose logs | grep <X-Correlation-Id>
 
 - [Visão de produto](docs/visao-produto.md) · [Equipe](docs/equipe.md)
 - [Benchmark de cache](docs/benchmark.md)
-- [Roteiro do teste do caos](docs/roteiro-caos.md) · [Roteiro da vitrine](docs/roteiro-vitrine.md)
 - [ADRs](docs/adr/) (0000 a 0011)
 - [Contrato do payment-service (OpenAPI)](payment-service/openapi.yaml)
 

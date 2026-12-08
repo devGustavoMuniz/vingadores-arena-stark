@@ -44,8 +44,6 @@ docker compose exec app php artisan test
 cd payment-service && composer install && vendor/bin/phpunit
 ```
 
-Roteiros: `docs/roteiro-caos.md` e `docs/roteiro-vitrine.md`.
-
 ## Decisões registradas
 
 ADRs 0004 a 0011, cada um com contexto, alternativas e consequências.

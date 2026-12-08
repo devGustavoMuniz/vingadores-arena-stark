@@ -24,5 +24,5 @@ investigar uma falha exige adivinhar pelos horários.
 ## Consequências
 
 - `docker compose logs | grep <id>` mostra a jornada completa de uma compra, do
-  gateway à notificação (demonstrado no roteiro da vitrine).
+  gateway à notificação.
 - Jobs em lote (ex.: `orders:expire-pending`) usam um id por execução.

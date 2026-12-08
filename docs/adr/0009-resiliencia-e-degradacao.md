@@ -46,7 +46,7 @@ todo o ganho do cache. Por isso a sessão fica no Redis com failover, e não dir
 
 ## Consequências
 
-- O modo degradado tem testes (`RedisOutageTest`) e foi exercitado ao vivo (ver
-  `docs/roteiro-caos.md`).
+- O modo degradado tem testes (`RedisOutageTest`) e foi exercitado ao vivo
+  (`docker compose stop redis`).
 - Vendas feitas em modo degradado não passam pelo Redis. A reconciliação ao voltar
   é obrigatória (automática a cada 10s) e a guarda do MySQL cobre a janela.
