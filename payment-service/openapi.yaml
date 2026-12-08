@@ -1,0 +1,130 @@
+openapi: 3.1.0
+info:
+  title: Arena Stark — payment-service
+  version: 1.0.0
+  description: |
+    Serviço de pagamentos (simulado) com banco próprio (Postgres).
+    Exposto ao navegador pelo API Gateway (nginx) em `/api/payments/*`;
+    o monólito chama internamente em `http://payment:8080`.
+
+    Cartões de teste: final `0002` → recusado (`card_declined`);
+    final `9995` → recusado (`insufficient_funds`); qualquer outro → aprovado.
+servers:
+  - url: http://localhost:8000/api/payments
+    description: via API Gateway
+  - url: http://payment:8080
+    description: rede interna do Compose
+components:
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Propagado em todos os logs. Gerado se ausente e devolvido na resposta.
+      schema: { type: string }
+  schemas:
+    ChargeRequest:
+      type: object
+      required: [order_id, amount_cents]
+      properties:
+        order_id: { type: string, example: "6f1c2d1e-..." }
+        amount_cents: { type: integer, minimum: 1, example: 28000 }
+        card_number: { type: string, example: "4242 4242 4242 4242" }
+    Payment:
+      type: object
+      required: [id, order_id, amount_cents, status, created_at]
+      properties:
+        id: { type: string, format: uuid }
+        idempotency_key: { type: string }
+        order_id: { type: string }
+        amount_cents: { type: integer }
+        status: { type: string, enum: [approved, declined, refunded] }
+        reason: { type: [string, "null"], enum: [card_declined, insufficient_funds, null] }
+        card_last4: { type: string }
+        correlation_id: { type: [string, "null"] }
+        created_at: { type: string, format: date-time }
+        refunded_at: { type: [string, "null"], format: date-time }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string }
+paths:
+  /health:
+    get:
+      summary: Saúde do serviço e modo de caos atual
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, const: ok }
+                  chaos_mode: { type: string, enum: [normal, slow, error] }
+  /payments:
+    post:
+      summary: Cobra um pedido (idempotente)
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: |
+            Uma chave por pedido. Reenvios com a mesma chave devolvem o mesmo
+            pagamento (200 + `Idempotent-Replayed: true`) sem cobrar de novo.
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ChargeRequest" }
+      responses:
+        "201":
+          description: Pagamento processado (aprovado OU recusado — recusa é resultado de negócio, não erro)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "200":
+          description: Reenvio idempotente — mesmo pagamento já processado
+          headers:
+            Idempotent-Replayed: { schema: { type: string, const: "true" } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Payment" }
+        "400": { description: Falta Idempotency-Key, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: Payload inválido, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Indisponível (falha técnica — o cliente deve tentar de novo), content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /payments/{id}:
+    get:
+      summary: Consulta um pagamento
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        "404": { description: não encontrado }
+  /payments/{id}/refund:
+    post:
+      summary: Estorna (compensação da SAGA) — idempotente
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { description: estornado, content: { application/json: { schema: { $ref: "#/components/schemas/Payment" } } } }
+        "404": { description: não encontrado }
+  /admin/chaos:
+    put:
+      summary: Troca o modo de falha (demo / teste do caos)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode]
+              properties:
+                mode: { type: string, enum: [normal, slow, error] }
+      responses:
+        "200": { description: modo alterado }
+        "422": { description: modo inválido }
