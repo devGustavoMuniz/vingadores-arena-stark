@@ -28,10 +28,21 @@ Essa transação atravessa: aplicação (API) → cache/controle de concorrênci
 (Redis) → banco de dados (persistência) → fila assíncrona (Redis Streams) →
 outro serviço consumidor.
 
-## Fora de escopo (nesta primeira entrega)
+## Como a transação ficou implementada (entrega final)
 
-Nesta primeira entrega (desafio-01) o objetivo é estruturar o repositório e
-o processo — README, licença, documentação de equipe, visão de produto, ADR
-fundador e pipeline de CI. A lógica de negócio (cache-aside, controle
-atômico de estoque, reservas com TTL, filas com Redis Streams e a separação
-em microsserviços) será implementada nos desafios seguintes.
+A transação virou uma **SAGA orquestrada** (ADR-0006):
+
+1. O Inventory reserva no Redis, com Lua atômico e TTL.
+2. O Orders cobra no **payment-service**, que tem banco próprio, via HTTP com
+   timeout, retry e circuit breaker.
+3. O Orders grava pedido, ingresso e evento numa transação local, com **outbox**.
+4. O relay publica no **Redis Streams**.
+5. O Notifications e o read model (**CQRS**) consomem de forma idempotente.
+
+Cada passo tem uma compensação: liberar o estoque, cancelar o pedido, estornar o pagamento.
+
+## Fora de escopo
+
+- Pagamento real: o payment-service simula um gateway de cartão em modo de teste.
+- Assentos marcados e múltiplos ingressos por pedido: cada reserva é de 1 ingresso.
+- Deploy em nuvem e SonarCloud: documentados como próximos passos no README.
