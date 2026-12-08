@@ -141,3 +141,29 @@
         @apply bg-background text-foreground;
     }
 }
+
+/*
+ * Tema das telas de autenticação (login, cadastro, senha): mesma paleta da loja
+ * (cinza escuro + âmbar). Redefinimos os --color-* e não os --background/--primary
+ * porque o Tailwind resolve "--color-x: var(--x)" no :root — trocar só a variável
+ * base num elemento filho não teria efeito. Assim os componentes shadcn (Input,
+ * Button, Checkbox) entram no tema sem precisar de classes em cada tela.
+ */
+.auth-theme {
+    --color-background: var(--color-gray-900);
+    --color-foreground: var(--color-gray-50);
+    --color-card: var(--color-gray-900);
+    --color-card-foreground: var(--color-gray-50);
+    --color-primary: var(--color-amber-500);
+    --color-primary-foreground: var(--color-gray-950);
+    --color-secondary: var(--color-gray-800);
+    --color-secondary-foreground: var(--color-gray-50);
+    --color-muted: var(--color-gray-800);
+    --color-muted-foreground: var(--color-gray-400);
+    --color-accent: var(--color-gray-800);
+    --color-accent-foreground: var(--color-gray-50);
+    --color-border: var(--color-gray-800);
+    --color-input: var(--color-gray-700);
+    --color-ring: var(--color-amber-500);
+    color-scheme: dark;
+}
