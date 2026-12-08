@@ -4,7 +4,7 @@ interface Order {
     id: number;
     event_name: string;
     ticket_code: string;
-    amount: number;
+    amount: number | string;
     confirmed_at: string;
 }
 
@@ -16,7 +16,7 @@ export default function OrderSuccess({ order }: Props) {
     const formattedPrice = new Intl.NumberFormat('pt-BR', {
         style: 'currency',
         currency: 'BRL',
-    }).format(order.amount);
+    }).format(Number(order.amount));
 
     const formattedDate = new Date(order.confirmed_at).toLocaleString('pt-BR');
 
@@ -24,7 +24,7 @@ export default function OrderSuccess({ order }: Props) {
         <>
             <Head title="Compra Confirmada! | Arena Stark" />
 
-            <div className="flex min-h-screen items-center justify-center bg-gray-950 px-4 text-white">
+            <div className="flex items-center justify-center px-4 py-16 text-white">
                 <div className="w-full max-w-md space-y-8 text-center">
                     {/* Success animation */}
                     <div className="animate-bounce text-8xl">🎉</div>

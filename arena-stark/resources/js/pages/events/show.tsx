@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, useForm } from '@inertiajs/react';
 
 interface Event {
     id: number;
@@ -6,7 +6,7 @@ interface Event {
     description: string;
     venue: string;
     starts_at: string;
-    price: number;
+    price: number | string;
     available_tickets: number;
     is_available: boolean;
 }
@@ -33,7 +33,7 @@ export default function EventShow({ event }: Props) {
     const formattedPrice = new Intl.NumberFormat('pt-BR', {
         style: 'currency',
         currency: 'BRL',
-    }).format(event.price);
+    }).format(Number(event.price));
 
     function handleReserve(e: React.FormEvent) {
         e.preventDefault();
@@ -44,23 +44,7 @@ export default function EventShow({ event }: Props) {
         <>
             <Head title={`${event.name} | Arena Stark`} />
 
-            <div className="min-h-screen bg-gray-950 text-white">
-                {/* Header */}
-                <header className="sticky top-0 z-10 border-b border-gray-800 bg-gray-900/80 backdrop-blur-md">
-                    <div className="mx-auto flex max-w-4xl items-center gap-4 px-4 py-4">
-                        <Link
-                            href="/events"
-                            className="text-sm text-gray-400 transition-colors hover:text-white"
-                        >
-                            ← Voltar para eventos
-                        </Link>
-                        <span className="text-gray-700">/</span>
-                        <span className="truncate text-sm font-semibold text-amber-400">
-                            {event.name}
-                        </span>
-                    </div>
-                </header>
-
+            <div className="text-white">
                 <main className="mx-auto max-w-4xl px-4 py-12">
                     <div className="grid gap-8 lg:grid-cols-3">
                         {/* Event Info */}
@@ -157,8 +141,8 @@ export default function EventShow({ event }: Props) {
                                     )}
 
                                     <p className="text-center text-xs text-gray-500">
-                                        Você tem 10 minutos para concluir a
-                                        compra após a reserva.
+                                        A reserva segura o ingresso por 10
+                                        minutos enquanto você paga.
                                     </p>
                                 </div>
 

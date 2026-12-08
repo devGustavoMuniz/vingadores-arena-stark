@@ -6,7 +6,7 @@ interface Event {
     description: string;
     venue: string;
     starts_at: string;
-    price: number;
+    price: number | string;
     available_tickets: number;
     is_available: boolean;
 }
@@ -20,27 +20,7 @@ export default function EventsIndex({ events }: Props) {
         <>
             <Head title="Eventos | Arena Stark" />
 
-            <div className="min-h-screen bg-gray-950 text-white">
-                {/* Header */}
-                <header className="sticky top-0 z-10 border-b border-gray-800 bg-gray-900/80 backdrop-blur-md">
-                    <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4">
-                        <Link
-                            href="/"
-                            className="text-xl font-bold tracking-tight text-amber-400"
-                        >
-                            ⚡ Arena Stark
-                        </Link>
-                        <nav className="flex gap-4 text-sm text-gray-400">
-                            <Link
-                                href="/login"
-                                className="transition-colors hover:text-white"
-                            >
-                                Entrar
-                            </Link>
-                        </nav>
-                    </div>
-                </header>
-
+            <div className="text-white">
                 {/* Hero */}
                 <section className="bg-gradient-to-b from-amber-950/30 to-gray-950 px-4 py-16 text-center">
                     <h1 className="mb-3 text-4xl font-extrabold tracking-tight">
@@ -89,7 +69,7 @@ function EventCard({ event }: { event: Event }) {
     const formattedPrice = new Intl.NumberFormat('pt-BR', {
         style: 'currency',
         currency: 'BRL',
-    }).format(event.price);
+    }).format(Number(event.price));
 
     return (
         <Link
