@@ -68,13 +68,20 @@ A primeira subida leva alguns minutos. O container `app` instala as dependência
 gera a chave, roda migrations e seeders e compila o frontend sozinho. Os workers
 esperam o `app` ficar saudável. Acompanhe com `docker compose logs -f app`.
 
-Depois disso, acesse **http://localhost:8000** e entre com **test@example.com** / **password**.
+Depois disso, acesse **http://localhost:8000**. O seeder cria dois perfis (senha `password`):
+
+| Conta | Perfil | Acesso |
+|---|---|---|
+| `test@example.com` | admin (operação) | loja + `/painel` (cache, filas, circuito, botões de caos) |
+| `cliente@example.com` | cliente | só a loja: o link do painel não aparece e `/painel` responde 403 |
+
+Quem se cadastra pela tela de cadastro é sempre cliente.
 
 | URL | O quê |
 |---|---|
 | `/events` | Catálogo (cache SWR + estoque ao vivo) |
 | `/orders` | Minhas compras (read model CQRS) |
-| `/painel` | Painel operacional: cache, estoque, filas, circuit breaker, botões de caos |
+| `/painel` | Painel operacional (só admin): cache, estoque, filas, circuit breaker, botões de caos |
 | `/api/catalog/events` | API JSON do catálogo (sem sessão) |
 | `/api/payments/health` | payment-service via gateway |
 
@@ -134,6 +141,9 @@ docker compose exec app php artisan readmodel:rebuild
 
 # Reconstruir o estoque do Redis a partir do MySQL
 docker compose exec app php artisan inventory:reconcile
+
+# Esvaziar o cache do catálogo (a próxima visita a /events é MISS; a seguinte, HIT)
+docker compose exec app php artisan catalog:forget
 
 # Seguir uma compra por todos os serviços
 docker compose logs | grep <X-Correlation-Id>
