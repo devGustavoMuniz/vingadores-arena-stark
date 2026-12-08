@@ -29,8 +29,8 @@ e sim "o que o usuário vê quando cada dependência some?".
 |---|---|
 | **payment-service** | Reserva mantida, mensagem "tente em instantes"; circuito abre; painel mostra |
 | **Redis** | Reservas vão para o MySQL (`SELECT ... FOR UPDATE`); catálogo lido do MySQL; sessão e cache seguem no MySQL (store `failover`); eventos esperam no outbox; ao voltar, `inventory:recover` reconcilia o estoque |
-| **MySQL** | Catálogo servido do último valor bom do cache (marcado degradado); compra indisponível |
-| **Consumidor/relay** | Nada perde: mensagens esperam no outbox ou no stream (pendentes) e são processadas quando ele volta |
+| **MySQL** | Catálogo servido do último valor bom do cache; quem estava logado vira visitante anônimo (o usuário vem do MySQL) com o aviso de modo degradado; compra, login e "Minhas compras" respondem com mensagem controlada (`DatabaseHealth`), nunca tela 500 |
+| **Consumidor/relay** | Nada perde: mensagens esperam no outbox ou no stream (pendentes) e são processadas quando ele volta. Depois de qualquer falha, o worker descarta a conexão com o MySQL (`DB::purge`) |
 
 - **Redis falha rápido:** timeout de 0,5s e sem retries. Do contrário, cada request
   gastaria segundos tentando reconectar.
@@ -46,7 +46,17 @@ todo o ganho do cache. Por isso a sessão fica no Redis com failover, e não dir
 
 ## Consequências
 
-- O modo degradado tem testes (`RedisOutageTest`) e foi exercitado ao vivo
-  (`docker compose stop redis`).
+- O modo degradado tem testes (`RedisOutageTest`, `DatabaseOutageTest`) e foi
+  exercitado ao vivo (`docker compose stop redis` / `stop mysql`).
+- **Lições do ensaio ao vivo (08/12):** três falhas só apareceram derrubando os
+  containers de verdade, e cada uma ganhou um teste de regressão:
+  - o mutex do agendador ficava no Redis com validade de 24h. Uma queda no meio da
+    execução deixou o reaper e o `inventory:recover` parados em silêncio. Agora o
+    mutex fica no MySQL e vale 1 minuto (`SchedulerTest`);
+  - o MySQL caiu no meio da transação do relay e o rollback falhou. A conexão ficou
+    com uma transação "aberta" para sempre, e o relay parou mesmo com o MySQL de
+    volta. Agora a conexão é descartada após a falha (`MessagingTest`);
+  - com o MySQL fora, a busca do usuário logado derrubava até a vitrine (500).
+    Agora a visita vira anônima e a vitrine segue no cache (`DatabaseOutageTest`).
 - Vendas feitas em modo degradado não passam pelo Redis. A reconciliação ao voltar
   é obrigatória (automática a cada 10s) e a guarda do MySQL cobre a janela.

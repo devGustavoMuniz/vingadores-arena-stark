@@ -4,11 +4,12 @@ namespace App\Shared\Console;
 
 use App\Shared\Outbox\OutboxRelay;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class RelayOutbox extends Command
 {
-    protected $signature = 'outbox:relay {--loop : roda continuamente} {--sleep=250 : pausa em ms quando não há mensagens}';
+    protected $signature = 'outbox:relay {--loop : roda continuamente} {--sleep=250 : pausa em ms quando não há mensagens} {--error-sleep=2000 : pausa em ms depois de uma falha}';
 
     protected $description = 'Publica no Redis Streams as mensagens pendentes do outbox';
 
@@ -25,7 +26,13 @@ class RelayOutbox extends Command
                 // MySQL fora: espera e tenta de novo, sem derrubar o worker.
                 $this->error($e->getMessage());
                 $published = 0;
-                sleep(2);
+
+                // Descarta a conexão. Se o MySQL cair no meio da transação, o rollback
+                // também falha e o PDO fica marcado com "transação aberta": sem isto,
+                // toda rodada seguinte morria em "There is already an active
+                // transaction" e o relay ficava preso mesmo depois de o MySQL voltar.
+                DB::purge();
+                usleep((int) $this->option('error-sleep') * 1000);
             }
 
             if (! $this->option('loop')) {

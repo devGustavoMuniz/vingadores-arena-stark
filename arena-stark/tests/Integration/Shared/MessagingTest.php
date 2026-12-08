@@ -70,6 +70,38 @@ it('relay com broker fora: mensagem fica no outbox e sai na próxima rodada', fu
         ->and(DB::table('outbox_messages')->whereNull('published_at')->value('last_error'))->toContain('refused');
 });
 
+it('relay que perde o MySQL no meio da transação descarta a conexão e não fica preso', function () {
+    // Reproduz o caso real: MySQL cai durante a transação do relay, o rollback falha
+    // e a conexão fica com uma transação "aberta" que nunca fecha.
+    app()->instance(OutboxRelay::class, new class extends OutboxRelay
+    {
+        public function relayBatch(int $limit = 100): int
+        {
+            DB::beginTransaction();
+
+            throw new RuntimeException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+        }
+    });
+
+    // Conexão descartável: o purge do relay não pode apagar o SQLite em memória
+    // que os outros testes usam.
+    $original = DB::getDefaultConnection();
+    config(['database.connections.relay_scratch' => config("database.connections.{$original}")]);
+    DB::setDefaultConnection('relay_scratch');
+    $stuck = DB::connection();
+
+    try {
+        $this->artisan('outbox:relay', ['--error-sleep' => 0])->assertSuccessful();
+
+        // conexão nova, sem transação pendurada: a próxima rodada consegue abrir a sua
+        expect(DB::connection())->not->toBe($stuck)
+            ->and(DB::connection()->transactionLevel())->toBe(0);
+    } finally {
+        DB::purge('relay_scratch');
+        DB::setDefaultConnection($original);
+    }
+});
+
 it('consumidor de notificação é idempotente: a mesma mensagem 3x gera 1 notificação', function () {
     recordAndRelay('order.confirmed', orderPayload($this->user->id));
     $message = StreamMessage::fromFields('1-0', array_values(Redis::xrange(Outbox::ORDERS_STREAM, '-', '+'))[0]);

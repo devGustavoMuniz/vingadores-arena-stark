@@ -69,6 +69,10 @@ class InventoryService
                 throw $e;
             }
 
+            // Marca a queda já na leitura do catálogo: liga o aviso de modo degradado
+            // na loja e agenda a reconciliação para quando o Redis voltar.
+            $this->redisHealth->markDegraded($e);
+
             return $this->databaseStocks($eventIds);
         }
     }

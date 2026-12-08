@@ -4,6 +4,8 @@ use App\Http\Middleware\AssignCorrelationId;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\PerformanceHeaders;
+use App\Shared\Resilience\DatabaseHealth;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -41,4 +43,27 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        // MySQL fora: erro controlado em vez de tela 500. O catálogo continua no ar
+        // (cache); o que depende do banco (compra, minhas compras, login) avisa e
+        // devolve o usuário para a vitrine. Bug de SQL comum continua sendo 500.
+        $exceptions->render(function (QueryException $e, Request $request) {
+            if (! DatabaseHealth::isConnectionFailure($e)) {
+                return null;
+            }
+
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json(['error' => 'database_unavailable'], 503);
+            }
+
+            $message = 'Estamos com instabilidade no banco de dados: compras e login estão '
+                .'indisponíveis por alguns instantes. O catálogo continua no ar.';
+
+            // Já está na vitrine (e nem ela abriu)? Responde 503 sem redirecionar em loop.
+            if ($request->is('events')) {
+                return response($message, 503);
+            }
+
+            return redirect('/events')->with('error', $message);
+        });
     })->create();

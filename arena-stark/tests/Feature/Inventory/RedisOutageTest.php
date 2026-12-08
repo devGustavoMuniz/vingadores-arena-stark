@@ -112,3 +112,21 @@ it('Redis fora: o catálogo abre direto do MySQL, avisando que está degradado',
         ->assertHeader('X-Cache', 'catalog=FALLBACK')
         ->assertInertia(fn ($page) => $page->has('events', 2)->where('degraded', true)->where('events.0.available_tickets', 5));
 });
+
+it('Redis fora com cache em failover: o catálogo sai normal, mas o aviso de degradado aparece', function () {
+    // Cenário real do compose: cache no store "failover" (Redis -> MySQL). O catálogo
+    // é servido pelo cache do MySQL e NÃO se considera degradado; o aviso vem da marca
+    // que o RedisHealth grava ao detectar a queda.
+    Event::factory()->create(['status' => 'active', 'available_tickets' => 5]);
+    $this->get('/events')->assertInertia(fn ($page) => $page->where('infraDegraded', false));
+
+    takeRedisDown();
+    $this->get('/events')->assertOk(); // a leitura do estoque ao vivo detecta a queda
+
+    $this->get('/events')->assertInertia(fn ($page) => $page->where('infraDegraded', true));
+
+    bringRedisBack($this->redisHost);
+    $this->inventory->recoverFromDegradedMode();
+
+    $this->get('/events')->assertInertia(fn ($page) => $page->where('infraDegraded', false));
+});
