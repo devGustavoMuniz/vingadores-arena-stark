@@ -1,32 +1,151 @@
+# Arena Stark — sobe o sistema inteiro do zero: `docker compose up -d --build`
+# Portas do host configuráveis via .env na raiz (ver .env.example).
+
+x-after-app: &after-app
+  app:
+    condition: service_healthy
+
+x-app: &app-base
+  build:
+    context: ./arena-stark
+    dockerfile: Dockerfile
+  image: arena-stark-app
+  restart: unless-stopped
+  # Mesmo UID do usuário do host: arquivos criados no volume (storage, vendor,
+  # build) continuam editáveis dos dois lados — inclusive via `docker compose exec`.
+  user: "${UID:-1000}:${GID:-1000}"
+  working_dir: /var/www
+  volumes:
+    - ./arena-stark:/var/www
+    # contrato do payment-service, usado no teste de contrato do cliente HTTP
+    - ./payment-service/openapi.yaml:/contracts/payment-service.openapi.yaml:ro
+  environment: &app-env
+    HOME: /tmp # caches do npm/composer fora do volume do projeto
+    APP_ENV: local
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_PORT: 3306
+    DB_DATABASE: arena_stark
+    DB_USERNAME: arena
+    DB_PASSWORD: ${MYSQL_PASSWORD:-secret}
+    REDIS_HOST: redis
+    REDIS_PORT: 6379
+    REDIS_CLIENT: phpredis
+    # Redis pode cair (teste do caos): cache e sessão com failover Redis -> MySQL.
+    # Normalmente tudo no Redis (rápido); se ele cair, segue no MySQL (ver ADR-0009).
+    CACHE_STORE: failover
+    QUEUE_CONNECTION: redis
+    SESSION_DRIVER: failover
+    REDIS_MAX_RETRIES: 0
+    # Inertia DevTools grava em disco os props de CADA request quando APP_ENV=local:
+    # ~36% do tempo da request no perfil (excimer) e serializa requests paralelas.
+    INERTIA_DEVTOOLS_ENABLED: "false"
+    LOG_CHANNEL: stderr
+    PAYMENT_SERVICE_URL: http://payment:8080
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks:
+    - arena-network
+
 services:
   app:
-    build:
-      context: ./arena-stark
-      dockerfile: Dockerfile
+    <<: *app-base
     container_name: arena-stark-app
-    restart: unless-stopped
-    working_dir: /var/www
-    volumes:
-      - ./arena-stark:/var/www
     environment:
-      APP_ENV: local
-      APP_KEY: ${APP_KEY}
-      DB_CONNECTION: mysql
-      DB_HOST: mysql
-      DB_PORT: 3306
-      DB_DATABASE: arena_stark
-      DB_USERNAME: arena
-      DB_PASSWORD: secret
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      REDIS_CLIENT: predis
-      CACHE_STORE: redis
-      QUEUE_CONNECTION: redis
+      <<: *app-env
+      BOOTSTRAP: "1"
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 120
+
+  # --- workers (mesma imagem do app, processos independentes) ---------------
+  # Só sobem depois do app saudável (migrations aplicadas pelo entrypoint).
+  outbox-relay:
+    <<: *app-base
+    container_name: arena-stark-outbox-relay
+    depends_on: *after-app
+    command: php artisan outbox:relay --loop
+
+  notification-consumer:
+    <<: *app-base
+    container_name: arena-stark-notification-consumer
+    depends_on: *after-app
+    command: php artisan stream:consume notifications
+
+  order-history-projector:
+    <<: *app-base
+    container_name: arena-stark-order-history-projector
+    depends_on: *after-app
+    command: php artisan stream:consume order-history
+
+  refund-consumer:
+    <<: *app-base
+    container_name: arena-stark-refund-consumer
+    depends_on: *after-app
+    command: php artisan stream:consume refunds
+
+  scheduler:
+    <<: *app-base
+    container_name: arena-stark-scheduler
+    depends_on: *after-app
+    command: php artisan schedule:work
+
+  # --- payment-service: serviço independente, banco próprio ------------------
+  payment:
+    build:
+      context: ./payment-service
+    image: arena-stark-payment
+    container_name: arena-stark-payment
+    restart: unless-stopped
+    environment:
+      PAYMENT_DB_DSN: pgsql:host=payment-db;port=5432;dbname=payments
+      PAYMENT_DB_USER: payments
+      PAYMENT_DB_PASSWORD: ${PAYMENT_DB_PASSWORD:-secret}
     depends_on:
-      mysql:
+      payment-db:
         condition: service_healthy
-      redis:
-        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@file_get_contents('http://127.0.0.1:8080/health') ? 0 : 1);"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - arena-network
+
+  payment-db:
+    image: postgres:17-alpine
+    container_name: arena-stark-payment-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: ${PAYMENT_DB_PASSWORD:-secret}
+    ports:
+      - "${PAYMENT_DB_PORT:-5433}:5432"
+    volumes:
+      - payment-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "payments"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks:
+      - arena-network
+
+  # --- benchmark (só sobe com --profile bench) -----------------------------
+  k6:
+    image: grafana/k6:latest
+    profiles: ["bench"]
+    user: "${UID:-1000}:${GID:-1000}"
+    volumes:
+      - ./bench:/bench
+    environment:
+      BASE_URL: http://nginx
     networks:
       - arena-network
 
@@ -35,12 +154,15 @@ services:
     container_name: arena-stark-nginx
     restart: unless-stopped
     ports:
-      - "8000:80"
+      - "${APP_PORT:-8000}:80"
     volumes:
       - ./arena-stark:/var/www
       - ./.docker/nginx/default.conf:/etc/nginx/conf.d/default.conf
     depends_on:
-      - app
+      app:
+        condition: service_healthy
+      payment:
+        condition: service_started
     networks:
       - arena-network
 
@@ -49,19 +171,19 @@ services:
     container_name: arena-stark-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: rootsecret
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-rootsecret}
       MYSQL_DATABASE: arena_stark
       MYSQL_USER: arena
-      MYSQL_PASSWORD: secret
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-secret}
     ports:
-      - "3306:3306"
+      - "${MYSQL_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uarena", "-psecret"]
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uarena -p$$MYSQL_PASSWORD"]
       interval: 10s
       timeout: 5s
-      retries: 5
+      retries: 10
     networks:
       - arena-network
 
@@ -71,32 +193,21 @@ services:
     restart: unless-stopped
     command: redis-server --appendonly yes
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - redis-data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    networks:
-      - arena-network
-
-  node:
-    image: node:22-alpine
-    container_name: arena-stark-node
-    working_dir: /app
-    volumes:
-      - ./arena-stark:/app
-    command: sh -c "npm ci && npm run dev"
-    ports:
-      - "5173:5173"
+      interval: 5s
+      timeout: 3s
+      retries: 10
     networks:
       - arena-network
 
 volumes:
   mysql-data:
   redis-data:
+  payment-db-data:
 
 networks:
   arena-network:

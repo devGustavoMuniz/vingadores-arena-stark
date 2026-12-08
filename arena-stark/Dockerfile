@@ -1,54 +1,41 @@
 FROM php:8.4-fpm-alpine
 
-# Install system dependencies
+# Dependências de sistema (nodejs/npm: o plugin Wayfinder do Vite precisa do
+# PHP para gerar as rotas tipadas, então o build do front roda neste container)
 RUN apk add --no-cache \
-    git \
-    curl \
-    libpng-dev \
-    libjpeg-turbo-dev \
-    libwebp-dev \
-    libzip-dev \
-    zip \
-    unzip \
-    oniguruma-dev \
-    icu-dev \
-    linux-headers
+    git curl zip unzip shadow \
+    libpng-dev libjpeg-turbo-dev libwebp-dev libzip-dev \
+    oniguruma-dev icu-dev linux-headers \
+    nodejs npm
 
-# Install PHP extensions
 RUN docker-php-ext-configure gd --with-jpeg --with-webp \
-    && docker-php-ext-install \
-        pdo \
-        pdo_mysql \
-        mbstring \
-        zip \
-        gd \
-        bcmath \
-        intl \
-        pcntl \
-        opcache
+    && docker-php-ext-install pdo pdo_mysql mbstring zip gd bcmath intl pcntl opcache
 
-# Install Redis extension via PECL
-RUN pecl install redis && docker-php-ext-enable redis
+RUN apk add --no-cache --virtual .build-deps $PHPIZE_DEPS \
+    && pecl install redis && docker-php-ext-enable redis \
+    && apk del .build-deps
 
-# Install Composer
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+# O código é montado como volume no Compose. Alinhamos o UID do www-data com o
+# do usuário do host para que storage/ e vendor/ continuem editáveis nos dois lados.
+ARG UID=1000
+RUN usermod -u ${UID} www-data && groupmod -g ${UID} www-data
 
 WORKDIR /var/www
 
-# Copy composer files first for layer caching
 COPY composer.json composer.lock ./
 RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist
 
-# Copy application files
 COPY . .
+RUN composer dump-autoload --optimize \
+    && chown -R www-data:www-data /var/www
 
-# Generate optimized autoloader
-RUN composer dump-autoload --optimize
-
-# Set permissions
-RUN chown -R www-data:www-data /var/www \
-    && chmod -R 755 /var/www/storage \
-    && chmod -R 755 /var/www/bootstrap/cache
+COPY docker/php-fpm-pool.conf /usr/local/etc/php-fpm.d/zz-arena.conf
+COPY docker/php.ini /usr/local/etc/php/conf.d/zz-arena.ini
+COPY docker/entrypoint.sh /usr/local/bin/arena-entrypoint
+RUN chmod +x /usr/local/bin/arena-entrypoint
 
 EXPOSE 9000
+ENTRYPOINT ["arena-entrypoint"]
 CMD ["php-fpm"]

@@ -8,6 +8,9 @@
         <testsuite name="Unit">
             <directory>tests/Unit</directory>
         </testsuite>
+        <testsuite name="Integration">
+            <directory>tests/Integration</directory>
+        </testsuite>
         <testsuite name="Feature">
             <directory>tests/Feature</directory>
         </testsuite>
@@ -18,23 +21,39 @@
         </include>
     </source>
     <php>
-        <env name="APP_ENV" value="testing"/>
+        <env name="APP_ENV" force="true" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
-        <env name="CACHE_STORE" value="array"/>
-        <env name="DB_CONNECTION" value="sqlite"/>
-        <env name="DB_DATABASE" value=":memory:"/>
-        <env name="DB_URL" value=""/>
-        <env name="MAIL_MAILER" value="array"/>
-        <env name="QUEUE_CONNECTION" value="sync"/>
-        <env name="SESSION_DRIVER" value="array"/>
+        <env name="CACHE_STORE" force="true" value="array"/>
+        <env name="DB_CONNECTION" force="true" value="sqlite"/>
+        <env name="DB_DATABASE" force="true" value=":memory:"/>
+        <env name="DB_URL" force="true" value=""/>
+        <env name="MAIL_MAILER" force="true" value="array"/>
+        <env name="LOG_CHANNEL" force="true" value="null"/>
+        <env name="QUEUE_CONNECTION" force="true" value="sync"/>
+        <env name="SESSION_DRIVER" force="true" value="array"/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
-        <!-- Redis: use the real Redis instance for Inventory tests -->
-        <env name="REDIS_CLIENT" value="predis"/>
-        <env name="REDIS_HOST" value="127.0.0.1"/>
-        <env name="REDIS_PORT" value="6379"/>
+        <!-- Redis real (Lua, Streams). Bancos 14/15 e prefixo próprio: os testes dão
+             flushdb e nunca podem apagar os dados do ambiente de desenvolvimento.
+             REDIS_HOST vem do ambiente: no container "redis", no CI/host o padrão 127.0.0.1. -->
+        <env name="REDIS_DB" force="true" value="15"/>
+        <env name="REDIS_CACHE_DB" force="true" value="14"/>
+        <env name="REDIS_PREFIX" force="true" value="arena-test:"/>
+        <!-- No container as variáveis do Docker chegam em $_SERVER, que o Laravel lê antes de $_ENV. -->
+        <server name="APP_ENV" value="testing"/>
+        <server name="CACHE_STORE" value="array"/>
+        <server name="DB_CONNECTION" value="sqlite"/>
+        <server name="DB_DATABASE" value=":memory:"/>
+        <server name="DB_URL" value=""/>
+        <server name="MAIL_MAILER" value="array"/>
+        <server name="QUEUE_CONNECTION" value="sync"/>
+        <server name="SESSION_DRIVER" value="array"/>
+        <server name="REDIS_DB" value="15"/>
+        <server name="REDIS_CACHE_DB" value="14"/>
+        <server name="REDIS_PREFIX" value="arena-test:"/>
+        <server name="LOG_CHANNEL" value="null"/>
     </php>
 </phpunit>
