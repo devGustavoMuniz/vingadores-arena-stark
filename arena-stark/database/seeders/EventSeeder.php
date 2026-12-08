@@ -49,9 +49,10 @@ class EventSeeder extends Seeder
         $inventoryService = app(InventoryService::class);
 
         foreach ($events as $eventData) {
-            $event = Event::create($eventData);
-            // Warm Redis cache with initial stock
-            $inventoryService->warmStockCache($event->id);
+            // Idempotente: não duplica nem reseta o estoque a cada subida do container.
+            $event = Event::firstOrCreate(['name' => $eventData['name']], $eventData);
+            // Aquece o estoque no Redis (se a chave já existe, não mexe).
+            $inventoryService->getAvailableStock($event->id);
         }
     }
 }

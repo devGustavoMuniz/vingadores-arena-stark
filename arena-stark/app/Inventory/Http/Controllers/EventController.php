@@ -3,62 +3,48 @@
 namespace App\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Inventory\Models\Event;
-use App\Inventory\Services\InventoryService;
+use App\Inventory\Services\CatalogService;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
 class EventController extends Controller
 {
     public function __construct(
-        private readonly InventoryService $inventoryService,
+        private readonly CatalogService $catalog,
     ) {}
 
     /**
-     * Lists all active events with cached stock information.
+     * Lista os eventos ativos: dados estáticos do cache (SWR) + estoque ao vivo do Redis.
      */
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        $events = Event::where('status', 'active')
-            ->orderBy('starts_at')
-            ->get()
-            ->map(function (Event $event) {
-                return [
-                    'id' => $event->id,
-                    'name' => $event->name,
-                    'description' => $event->description,
-                    'venue' => $event->venue,
-                    'starts_at' => $event->starts_at->toIso8601String(),
-                    'price' => $event->price,
-                    'available_tickets' => $this->inventoryService->getAvailableStock($event->id),
-                    'is_available' => $event->isAvailable(),
-                ];
-            });
+        $result = $this->catalog->activeEvents($this->bypass($request));
 
         return Inertia::render('events/index', [
-            'events' => $events,
+            'events' => $result['events'],
+            'degraded' => $result['degraded'],
+        ]);
+    }
+
+    public function show(Request $request, int $id): Response
+    {
+        $result = $this->catalog->event($id, $this->bypass($request));
+
+        abort_if($result['event'] === null, 404);
+
+        return Inertia::render('events/show', [
+            'event' => $result['event'],
+            'degraded' => $result['degraded'],
         ]);
     }
 
     /**
-     * Shows event detail with current stock from Redis (cache-aside).
+     * Header X-Cache-Bypass: 1 desliga o cache nesta request (só fora de produção):
+     * é assim que o benchmark mede "sem cache" contra "com cache" no mesmo ambiente.
      */
-    public function show(int $id): Response
+    private function bypass(Request $request): bool
     {
-        $event = Event::findOrFail($id);
-        $availableStock = $this->inventoryService->getAvailableStock($id);
-
-        return Inertia::render('events/show', [
-            'event' => [
-                'id' => $event->id,
-                'name' => $event->name,
-                'description' => $event->description,
-                'venue' => $event->venue,
-                'starts_at' => $event->starts_at->toIso8601String(),
-                'price' => $event->price,
-                'available_tickets' => $availableStock,
-                'is_available' => $availableStock > 0 && $event->status === 'active',
-            ],
-        ]);
+        return config('inventory.catalog.allow_bypass') && $request->header('X-Cache-Bypass') === '1';
     }
 }

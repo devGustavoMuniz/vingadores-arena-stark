@@ -1,6 +1,6 @@
 # 0003. Redis para Cache de Estoque e Controle Atômico via Lua
 
-- Status: aceito
+- Status: aceito — implementação detalhada e corrigida pelos ADRs 0005 (estoque), 0004 (cache) e 0007 (eventos)
 - Data: 2026-10-05
 
 ## Contexto
