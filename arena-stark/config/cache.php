@@ -97,11 +97,13 @@ return [
             'driver' => 'octane',
         ],
 
+        // Redis primeiro; se ele cair, o cache (e o rate limit do login) seguem
+        // funcionando no MySQL em vez de derrubar a aplicação inteira.
         'failover' => [
             'driver' => 'failover',
             'stores' => [
+                'redis',
                 'database',
-                'array',
             ],
         ],
 
