@@ -30,6 +30,19 @@ it('primeira request é MISS e vai ao MySQL; a segunda é HIT com zero consultas
         ->assertHeader('X-DB-Queries', '0');
 });
 
+it('catalog:forget esvazia o cache: a próxima visita volta a ser MISS', function () {
+    $event = Event::factory()->create(['status' => 'active']);
+    $this->get('/events');
+    $this->get("/events/{$event->id}");
+    $this->get('/events')->assertHeader('X-Cache', 'catalog=HIT');
+
+    $this->artisan('catalog:forget')->assertSuccessful();
+
+    $this->get('/events')->assertHeader('X-Cache', 'catalog=MISS');
+    $this->get("/events/{$event->id}")->assertHeader('X-Cache', 'catalog=MISS');
+    $this->get('/events')->assertHeader('X-Cache', 'catalog=HIT');
+});
+
 it('X-Cache-Bypass desliga o cache (linha de base do benchmark)', function () {
     Event::factory()->count(2)->create(['status' => 'active']);
     $this->get('/events');
