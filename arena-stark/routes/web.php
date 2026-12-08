@@ -17,14 +17,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::get('/orders', [OrderController::class, 'index'])->name('orders.index');
 
-    // Painel operacional (vitrine / teste do caos)
-    Route::get('/painel', [PainelController::class, 'index'])->name('painel');
-    Route::post('/painel/chaos', [PainelController::class, 'chaos'])->name('painel.chaos');
-    Route::post('/painel/reset', [PainelController::class, 'resetMetrics'])->name('painel.reset');
     Route::post('/orders/reserve', [OrderController::class, 'reserve'])->name('orders.reserve');
     Route::get('/orders/confirm/{token}', [OrderController::class, 'confirmView'])->name('orders.confirm-view');
     Route::post('/orders/confirm/{token}', [OrderController::class, 'confirm'])->name('orders.confirm');
     Route::get('/orders/success/{order}', [OrderController::class, 'success'])->name('orders.success');
+});
+
+// Painel operacional (cache, filas, circuito e botões de caos): só perfil admin.
+// Um cliente recebe 403 — os botões de caos derrubariam o pagamento de todos.
+Route::middleware(['auth', 'verified', 'can:view-painel'])->group(function () {
+    Route::get('/painel', [PainelController::class, 'index'])->name('painel');
+    Route::post('/painel/chaos', [PainelController::class, 'chaos'])->name('painel.chaos');
+    Route::post('/painel/reset', [PainelController::class, 'resetMetrics'])->name('painel.reset');
 });
 
 require __DIR__.'/settings.php';

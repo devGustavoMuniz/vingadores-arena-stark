@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Inventory\Reservations\RedisReservationStore;
 use App\Inventory\Services\InventoryService;
+use App\Models\User;
 use App\Orders\Payments\HttpPaymentGateway;
 use App\Orders\Payments\PaymentGateway;
 use App\Shared\Cache\CacheStatus;
@@ -13,6 +14,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Session\CacheBasedSessionHandler;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -49,6 +51,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
+
+        // Painel operacional: só perfil admin. O mesmo Gate protege as rotas
+        // (middleware can:view-painel) e decide se o link aparece no header.
+        Gate::define('view-painel', fn (User $user): bool => $user->isAdmin());
 
         // Sessão no store "failover" do cache: Redis normalmente (rápido) e MySQL
         // se o Redis cair (login continua funcionando). Ver ADR-0009.

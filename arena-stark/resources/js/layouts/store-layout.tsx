@@ -2,9 +2,10 @@ import { Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
 type StoreProps = {
-    auth: { user: { name: string } | null };
+    auth: { user: { name: string } | null; can?: { painel?: boolean } };
     flash?: { success?: string | null; error?: string | null };
     degraded?: boolean;
+    infraDegraded?: boolean;
 };
 
 /**
@@ -13,17 +14,15 @@ type StoreProps = {
  * (MySQL ou Redis fora) — a loja continua no ar, só avisa.
  */
 export default function StoreLayout({ children }: { children: ReactNode }) {
-    const { auth, flash, degraded } = usePage<StoreProps>().props;
+    const { auth, flash, degraded, infraDegraded } =
+        usePage<StoreProps>().props;
     const url = usePage().url;
 
     const nav = [
         { href: '/events', label: 'Eventos' },
-        ...(auth.user
-            ? [
-                  { href: '/orders', label: 'Minhas compras' },
-                  { href: '/painel', label: 'Painel' },
-              ]
-            : []),
+        ...(auth.user ? [{ href: '/orders', label: 'Minhas compras' }] : []),
+        // Só o perfil admin vê o painel (a rota também barra o cliente com 403).
+        ...(auth.can?.painel ? [{ href: '/painel', label: 'Painel' }] : []),
     ];
 
     return (
@@ -68,7 +67,7 @@ export default function StoreLayout({ children }: { children: ReactNode }) {
             </header>
 
             <div className="mx-auto max-w-6xl space-y-3 px-4 pt-4 empty:hidden">
-                {degraded && (
+                {(degraded || infraDegraded) && (
                     <div
                         role="status"
                         className="rounded-xl border border-yellow-500/40 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-200"
